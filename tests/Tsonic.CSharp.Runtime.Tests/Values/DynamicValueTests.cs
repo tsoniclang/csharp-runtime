@@ -6,6 +6,9 @@ using Xunit;
 
 namespace Tsonic.CSharp.Runtime.Tests
 {
+    internal union ArrayOrNumber(TsArray, int);
+    internal union ArrayOrText(ArrayOrNumber, string);
+
     public class DynamicValueTests
     {
         [Fact]
@@ -62,7 +65,9 @@ namespace Tsonic.CSharp.Runtime.Tests
         {
             var array = new TsArray();
             var direct = TsValue.from(array);
-            var nested = TsValue.from(TsUnion.From(1, 2, TsUnion.From(1, 2, array)));
+            ArrayOrNumber inner = array;
+            ArrayOrText outer = inner;
+            var nested = TsValue.from(outer.Value);
             var dynamic = TsValue.from(new TestDynamicArray());
             var absent = TsValue.undefined();
             var text = TsValue.from("text");
@@ -103,7 +108,8 @@ namespace Tsonic.CSharp.Runtime.Tests
             var array = new TsArray();
             array.WriteDynamicSlot("0", "first");
             var direct = TsValue.from(array);
-            var nested = TsValue.from(TsUnion.From(1, 2, array));
+            ArrayOrNumber choice = array;
+            var nested = TsValue.from(choice.Value);
             var dynamicArray = new TestDynamicArray();
             dynamicArray.TrySetAt(0, "first");
             var dynamicValue = TsValue.from(dynamicArray);
@@ -179,20 +185,6 @@ namespace Tsonic.CSharp.Runtime.Tests
                 () => new object?[] { "world" });
 
             Assert.Equal("hello world", result.unwrap());
-        }
-
-        [Fact]
-        public void UnionCarrier_PreservesExactActiveArm()
-        {
-            var value = TsValue.from(Union<int, string>.From2("ready"));
-
-            var union = Assert.IsType<Union<int, string>>(value.unwrap());
-            Assert.True(union.Is2());
-            Assert.False(union.Is1());
-            Assert.Equal("ready", union.As2());
-            Assert.Equal(union, TsValue.CastDynamic<Union<int, string>>(value));
-            Assert.Equal("ready", TsValue.UnwrapClosedValue(value));
-            Assert.Equal("string", TsValue.ApplyDynamicTypeof(value));
         }
 
         [Fact]

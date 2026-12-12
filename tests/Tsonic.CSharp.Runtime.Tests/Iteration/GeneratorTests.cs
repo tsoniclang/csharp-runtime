@@ -8,6 +8,24 @@ namespace Tsonic.CSharp.Runtime.Tests;
 public sealed class GeneratorTests
 {
     [Fact]
+    public void EqualChannelTypesUseCompletionNotThePayloadToSelectAValue()
+    {
+        static IEnumerable<int> Body(Generator<int, int, int> generator)
+        {
+            yield return 0;
+            generator.Complete(0);
+        }
+
+        using var generator = Generator<int, int, int>.Create(Body);
+        var yielded = generator.Next();
+        var returned = generator.Next();
+        Assert.Equal(0, yielded.YieldValue);
+        Assert.Equal(0, returned.ReturnValue);
+        Assert.Throws<InvalidOperationException>(() => yielded.ReturnValue);
+        Assert.Throws<InvalidOperationException>(() => returned.YieldValue);
+    }
+
+    [Fact]
     public void NextCarriesValuesAndPreservesTheTypedReturn()
     {
         static IEnumerable<int> Body(Generator<int, string, int> generator)
@@ -25,11 +43,11 @@ public sealed class GeneratorTests
         var completed = generator.Next();
 
         Assert.False(first.Done);
-        Assert.Equal(1, first.Value.As1());
+        Assert.Equal(1, first.YieldValue);
         Assert.False(second.Done);
-        Assert.Equal(7, second.Value.As1());
+        Assert.Equal(7, second.YieldValue);
         Assert.True(completed.Done);
-        Assert.Equal("done", completed.Value.As2());
+        Assert.Equal("done", completed.ReturnValue);
     }
 
     [Fact]
@@ -62,7 +80,7 @@ public sealed class GeneratorTests
         var returned = generator.Return("stopped");
 
         Assert.True(returned.Done);
-        Assert.Equal("stopped", returned.Value.As2());
+        Assert.Equal("stopped", returned.ReturnValue);
         Assert.Equal(1, closes);
         Assert.True(generator.Next().Done);
     }

@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Globalization;
+using System.Runtime.CompilerServices;
 using System.Threading.Tasks;
 
 namespace Tsonic.CSharp.Runtime
@@ -19,91 +20,7 @@ namespace Tsonic.CSharp.Runtime
 
         public static TsValue from(object? value)
         {
-            if (value is TsValue typed)
-            {
-                return typed;
-            }
-
-            if (value is IClosedUnionValue { IsInitialized: false })
-            {
-                throw new InvalidOperationException("Union is not initialized.");
-            }
-
-            if (!isSupported(value))
-            {
-                throw new NotSupportedException("TsValue requires a closed TypeScript runtime carrier.");
-            }
-            return new TsValue(value);
-        }
-
-        public static TsValue from<T1, T2>(Union<T1, T2> value)
-        {
-            return from((object)value);
-        }
-
-        public static TsValue from<T1, T2>(Union<T1, T2>? value)
-        {
-            return value.HasValue ? from(value.Value) : undefined();
-        }
-
-        public static TsValue from<T1, T2, T3>(Union<T1, T2, T3> value)
-        {
-            return from((object)value);
-        }
-
-        public static TsValue from<T1, T2, T3>(Union<T1, T2, T3>? value)
-        {
-            return value.HasValue ? from(value.Value) : undefined();
-        }
-
-        public static TsValue from<T1, T2, T3, T4>(Union<T1, T2, T3, T4> value)
-        {
-            return from((object)value);
-        }
-
-        public static TsValue from<T1, T2, T3, T4>(Union<T1, T2, T3, T4>? value)
-        {
-            return value.HasValue ? from(value.Value) : undefined();
-        }
-
-        public static TsValue from<T1, T2, T3, T4, T5>(Union<T1, T2, T3, T4, T5> value)
-        {
-            return from((object)value);
-        }
-
-        public static TsValue from<T1, T2, T3, T4, T5>(Union<T1, T2, T3, T4, T5>? value)
-        {
-            return value.HasValue ? from(value.Value) : undefined();
-        }
-
-        public static TsValue from<T1, T2, T3, T4, T5, T6>(Union<T1, T2, T3, T4, T5, T6> value)
-        {
-            return from((object)value);
-        }
-
-        public static TsValue from<T1, T2, T3, T4, T5, T6>(Union<T1, T2, T3, T4, T5, T6>? value)
-        {
-            return value.HasValue ? from(value.Value) : undefined();
-        }
-
-        public static TsValue from<T1, T2, T3, T4, T5, T6, T7>(Union<T1, T2, T3, T4, T5, T6, T7> value)
-        {
-            return from((object)value);
-        }
-
-        public static TsValue from<T1, T2, T3, T4, T5, T6, T7>(Union<T1, T2, T3, T4, T5, T6, T7>? value)
-        {
-            return value.HasValue ? from(value.Value) : undefined();
-        }
-
-        public static TsValue from<T1, T2, T3, T4, T5, T6, T7, T8>(Union<T1, T2, T3, T4, T5, T6, T7, T8> value)
-        {
-            return from((object)value);
-        }
-
-        public static TsValue from<T1, T2, T3, T4, T5, T6, T7, T8>(Union<T1, T2, T3, T4, T5, T6, T7, T8>? value)
-        {
-            return value.HasValue ? from(value.Value) : undefined();
+            return new TsValue(UnwrapDynamicCarrier(value));
         }
 
         public static TsValue undefined()
@@ -137,15 +54,15 @@ namespace Tsonic.CSharp.Runtime
 
         public bool isUndefined()
         {
-            return unwrapForOperation(_value) is null;
+            return _value is null;
         }
 
         public bool IsArray()
         {
-            return unwrapForOperation(_value) is TsArray or IDynamicArray;
+            return _value is TsArray or IDynamicArray;
         }
 
-        public int ArrayLength => unwrapForOperation(_value) switch
+        public int ArrayLength => _value switch
         {
             TsArray target => target.length,
             IDynamicArray target => target.Length,
@@ -154,7 +71,7 @@ namespace Tsonic.CSharp.Runtime
 
         public TsValue ReadDynamicSlot(string key)
         {
-            return unwrapForOperation(_value) switch
+            return _value switch
             {
                 null => throw nullishReadError(key),
                 TsObject target => target.ReadDynamicSlot(key),
@@ -178,13 +95,13 @@ namespace Tsonic.CSharp.Runtime
 
         public TsValue ReadDynamicSlotOptional(string key)
         {
-            return isNullish(_value) ? undefined() : ReadDynamicSlot(key);
+            return _value is null ? undefined() : ReadDynamicSlot(key);
         }
 
         public TsValue WriteDynamicSlot(string key, object? value)
         {
             var stored = from(value);
-            switch (unwrapForOperation(_value))
+            switch (_value)
             {
                 case null:
                     throw nullishWriteError(key);
@@ -212,7 +129,7 @@ namespace Tsonic.CSharp.Runtime
 
         public TsValue ReadDynamicElementOptional(Func<object?> key)
         {
-            return isNullish(_value) ? undefined() : ReadDynamicElement(key());
+            return _value is null ? undefined() : ReadDynamicElement(key());
         }
 
         public TsValue WriteDynamicElement(object? key, object? value)
@@ -227,7 +144,7 @@ namespace Tsonic.CSharp.Runtime
 
         public TsValue InvokeDynamicOptional(Func<object?[]> arguments)
         {
-            return isNullish(_value)
+            return _value is null
                 ? undefined()
                 : invokeDynamicWithThis(undefined(), arguments());
         }
@@ -238,12 +155,12 @@ namespace Tsonic.CSharp.Runtime
             bool optionalCall,
             Func<object?[]> arguments)
         {
-            if (optionalReceiver && isNullish(_value))
+            if (optionalReceiver && _value is null)
             {
                 return undefined();
             }
             var callee = ReadDynamicSlot(key);
-            if (optionalCall && isNullish(callee))
+            if (optionalCall && callee._value is null)
             {
                 return undefined();
             }
@@ -256,12 +173,12 @@ namespace Tsonic.CSharp.Runtime
             bool optionalCall,
             Func<object?[]> arguments)
         {
-            if (optionalReceiver && isNullish(_value))
+            if (optionalReceiver && _value is null)
             {
                 return undefined();
             }
             var callee = ReadDynamicElement(key());
-            if (optionalCall && isNullish(callee))
+            if (optionalCall && callee._value is null)
             {
                 return undefined();
             }
@@ -272,14 +189,14 @@ namespace Tsonic.CSharp.Runtime
             TsValue receiver,
             object?[] arguments)
         {
-            return unwrapForOperation(_value) is TsFunction target
+            return _value is TsFunction target
                 ? target.InvokeDynamicWithThis(receiver, arguments)
                 : throw new TypeError("Value is not callable.");
         }
 
         public TsValue ConstructDynamic(params object?[] arguments)
         {
-            return unwrapForOperation(_value) is TsFunction target
+            return _value is TsFunction target
                 ? target.ConstructDynamic(arguments)
                 : throw new TypeError("Value is not a constructor.");
         }
@@ -289,18 +206,19 @@ namespace Tsonic.CSharp.Runtime
             return op switch
             {
                 "+" => plus(left, right),
-                "-" or "*" or "/" or "%" => from(NativeNumbers.Binary(unwrapForOperation(left), op, unwrapForOperation(right))),
+                "-" or "*" or "/" or "%" => from(NativeNumbers.Binary(UnwrapDynamicCarrier(left), op, UnwrapDynamicCarrier(right))),
                 _ => throw unsupportedOperator(op)
             };
         }
 
         public static TsValue ApplyDynamicLogical(object? left, string op, Func<object?> right)
         {
+            var value = from(left);
             return op switch
             {
-                "??" => isNullish(left) ? from(right()) : from(left),
-                "&&" => truthy(left) ? from(right()) : from(left),
-                "||" => truthy(left) ? from(left) : from(right()),
+                "??" => value._value is null ? from(right()) : value,
+                "&&" => truthy(value._value) ? from(right()) : value,
+                "||" => truthy(value._value) ? value : from(right()),
                 _ => throw unsupportedOperator(op)
             };
         }
@@ -314,10 +232,8 @@ namespace Tsonic.CSharp.Runtime
         {
             return op switch
             {
-                "==" => looseEquals(left, right),
-                "!=" => !looseEquals(left, right),
-                "===" => strictEquals(left, right),
-                "!==" => !strictEquals(left, right),
+                "==" or "===" => strictEquals(left, right),
+                "!=" or "!==" => !strictEquals(left, right),
                 "<" => tryCompare(left, right, out var lessThanComparison) && lessThanComparison < 0,
                 "<=" => tryCompare(left, right, out var lessThanOrEqualComparison) && lessThanOrEqualComparison <= 0,
                 ">" => tryCompare(left, right, out var greaterThanComparison) && greaterThanComparison > 0,
@@ -330,7 +246,7 @@ namespace Tsonic.CSharp.Runtime
         {
             return op switch
             {
-                "+" or "-" or "~" => from(NativeNumbers.Unary(unwrapForOperation(operand), op)),
+                "+" or "-" or "~" => from(NativeNumbers.Unary(UnwrapDynamicCarrier(operand), op)),
                 _ => throw unsupportedOperator(op)
             };
         }
@@ -339,7 +255,7 @@ namespace Tsonic.CSharp.Runtime
         {
             return op switch
             {
-                "!" => !truthy(operand),
+                "!" => !truthy(UnwrapDynamicCarrier(operand)),
                 _ => throw unsupportedOperator(op)
             };
         }
@@ -354,7 +270,7 @@ namespace Tsonic.CSharp.Runtime
 
         public static string ApplyDynamicTypeof(object? operand)
         {
-            var unwrapped = unwrapForOperation(operand);
+            var unwrapped = UnwrapDynamicCarrier(operand);
             return unwrapped switch
             {
                 null => "object",
@@ -369,7 +285,7 @@ namespace Tsonic.CSharp.Runtime
 
         public static bool ToDynamicBoolean(object? value)
         {
-            return truthy(value);
+            return truthy(UnwrapDynamicCarrier(value));
         }
 
         public static bool IsDynamicInstanceOf<T>(object? value)
@@ -381,43 +297,15 @@ namespace Tsonic.CSharp.Runtime
 
         public static T CastDynamic<T>(object? value)
         {
-            if (TryCastDynamic<T>(value, out var typed))
+            var carrier = UnwrapDynamicCarrier(value);
+            if (carrier is T typed) return typed;
+            if (carrier is null)
             {
-                return typed;
-            }
-            var unwrapped = unwrapForOperation(value);
-            if (unwrapped is null)
-            {
+                if (default(T) is null) return default!;
                 throw new TypeError("Cannot cast null or undefined to the requested closed value carrier.");
             }
+            if (NativeNumbers.TryConvert<T>(carrier, out var result)) return result;
             throw new TypeError("TsValue cannot cross the requested typed boundary because the closed carrier value is not assignable.");
-        }
-
-        internal static bool TryCastDynamic<T>(object? value, out T result)
-        {
-            var carrier = UnwrapDynamicCarrier(value);
-            if (carrier is T direct)
-            {
-                result = direct;
-                return true;
-            }
-            var unwrapped = unwrapForOperation(carrier);
-            if (unwrapped is T typed)
-            {
-                result = typed;
-                return true;
-            }
-            if (NativeNumbers.TryConvert(unwrapped, out result))
-            {
-                return true;
-            }
-            if ((unwrapped is null) && default(T) is null)
-            {
-                result = default!;
-                return true;
-            }
-            result = default!;
-            return false;
         }
 
         private static bool isSupported(object? value)
@@ -441,8 +329,6 @@ namespace Tsonic.CSharp.Runtime
                 Half or nint or nuint or Int128 or UInt128 => true,
                 TsObject => true,
                 TsArray => true,
-                TsUnion => true,
-                IClosedUnionValue => true,
                 TsFunction => true,
                 Task => true,
                 IDynamicObject => true,
@@ -457,8 +343,8 @@ namespace Tsonic.CSharp.Runtime
 
         private static TsValue plus(object? left, object? right)
         {
-            var leftValue = unwrapForOperation(left);
-            var rightValue = unwrapForOperation(right);
+            var leftValue = UnwrapDynamicCarrier(left);
+            var rightValue = UnwrapDynamicCarrier(right);
             return leftValue is string || rightValue is string
                 ? from(toJsString(leftValue) + toJsString(rightValue))
                 : from(NativeNumbers.Binary(leftValue, "+", rightValue));
@@ -466,8 +352,8 @@ namespace Tsonic.CSharp.Runtime
 
         private static bool tryCompare(object? left, object? right, out int comparison)
         {
-            var leftValue = unwrapForOperation(left);
-            var rightValue = unwrapForOperation(right);
+            var leftValue = UnwrapDynamicCarrier(left);
+            var rightValue = UnwrapDynamicCarrier(right);
             if (leftValue is string leftText && rightValue is string rightText)
             {
                 comparison = string.CompareOrdinal(leftText, rightText);
@@ -478,42 +364,26 @@ namespace Tsonic.CSharp.Runtime
             return result.HasValue;
         }
 
-        private static bool looseEquals(object? left, object? right)
-        {
-            var leftValue = unwrapForOperation(left);
-            var rightValue = unwrapForOperation(right);
-            if (isNullish(leftValue) && isNullish(rightValue))
-            {
-                return true;
-            }
-            if (isNullish(leftValue) || isNullish(rightValue))
-            {
-                return false;
-            }
-            return strictEquals(leftValue, rightValue);
-        }
-
         private static bool strictEquals(object? left, object? right)
         {
-            var leftValue = unwrapForOperation(left);
-            var rightValue = unwrapForOperation(right);
+            var leftValue = UnwrapDynamicCarrier(left);
+            var rightValue = UnwrapDynamicCarrier(right);
             if (NativeNumbers.IsNumber(leftValue) && NativeNumbers.IsNumber(rightValue))
                 return NativeNumbers.Compare(leftValue, rightValue) == 0;
             if (ReferenceEquals(leftValue, rightValue))
             {
                 return true;
             }
-            if (isNullish(leftValue) || isNullish(rightValue))
+            if (leftValue is null || rightValue is null)
             {
                 return false;
             }
-            return leftValue!.GetType() == rightValue!.GetType() && Equals(leftValue, rightValue);
+            return leftValue.GetType() == rightValue.GetType() && Equals(leftValue, rightValue);
         }
 
         private static bool truthy(object? value)
         {
-            var unwrapped = unwrapForOperation(value);
-            return unwrapped switch
+            return value switch
             {
                 null => false,
                 bool boolean => boolean,
@@ -540,8 +410,7 @@ namespace Tsonic.CSharp.Runtime
 
         private static string toJsString(object? value)
         {
-            var unwrapped = unwrapForOperation(value);
-            return unwrapped switch
+            return value switch
             {
                 null => "null",
                 bool boolean => boolean ? "true" : "false",
@@ -588,15 +457,9 @@ namespace Tsonic.CSharp.Runtime
             };
         }
 
-        private static bool isNullish(object? value)
+        private static object? UnwrapDynamicCarrier(object? value)
         {
-            var unwrapped = unwrapForOperation(value);
-            return unwrapped is null;
-        }
-
-        internal static object? UnwrapDynamicCarrier(object? value)
-        {
-            var unwrapped = value is TsValue typed ? typed._value : value;
+            var unwrapped = UnwrapClosedValue(value);
             if (!isSupported(unwrapped))
             {
                 throw closedCarrierError();
@@ -604,24 +467,14 @@ namespace Tsonic.CSharp.Runtime
             return unwrapped;
         }
 
-        private static object? unwrapForOperation(object? value)
+        [MethodImpl(MethodImplOptions.AggressiveOptimization)]
+        public static object? UnwrapClosedValue<T>(T value)
         {
-            return UnwrapClosedValue(UnwrapDynamicCarrier(value));
-        }
-
-        public static object? UnwrapClosedValue(TsValue value) => UnwrapClosedValue(value._value);
-
-        public static object? UnwrapClosedValue(object? value)
-        {
-            while (true)
-            {
-                switch (value)
-                {
-                    case TsValue typed: value = typed._value; break;
-                    case IClosedUnionValue union: value = union.UnionValue; break;
-                    default: return value;
-                }
-            }
+            if (value is TsValue typed) return typed._value;
+            if (value is not IUnion choice) return value;
+            var payload = choice.Value;
+            while (payload is IUnion nested) payload = nested.Value;
+            return payload is TsValue broad ? broad._value : payload;
         }
 
         private static NotSupportedException unsupportedOperator(string op)
@@ -631,7 +484,7 @@ namespace Tsonic.CSharp.Runtime
 
         internal static string propertyKey(object? key)
         {
-            key = unwrapForOperation(key);
+            key = UnwrapDynamicCarrier(key);
             return key switch
             {
                 null => "null",

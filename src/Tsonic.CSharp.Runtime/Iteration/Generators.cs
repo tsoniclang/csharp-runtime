@@ -7,14 +7,25 @@ using System.Threading.Tasks;
 
 namespace Tsonic.CSharp.Runtime;
 
-public readonly record struct IteratorResult<TYield, TReturn>(
-    Union<TYield, TReturn> Value,
-    bool Done)
+public readonly struct IteratorResult<TYield, TReturn>
 {
-    public Union<TYield, TReturn> value => Value;
+    private readonly TYield _yielded;
+    private readonly TReturn _returned;
+
+    private IteratorResult(TYield yielded, TReturn returned, bool done)
+    {
+        _yielded = yielded;
+        _returned = returned;
+        Done = done;
+    }
+
+    internal static IteratorResult<TYield, TReturn> Yielded(TYield value) => new(value, default!, false);
+    internal static IteratorResult<TYield, TReturn> Completed(TReturn value) => new(default!, value, true);
+
+    public bool Done { get; }
     public bool done => Done;
-    public TYield YieldValue => Value.As1();
-    public TReturn ReturnValue => Value.As2();
+    public TYield YieldValue => !Done ? _yielded : throw new InvalidOperationException("The iterator has completed.");
+    public TReturn ReturnValue => Done ? _returned : throw new InvalidOperationException("The iterator has not completed.");
 }
 
 public sealed class Generator<TYield, TReturn, TNext> : IEnumerable<TYield>, IDisposable
@@ -54,7 +65,7 @@ public sealed class Generator<TYield, TReturn, TNext> : IEnumerable<TYield>, IDi
             _hasReturnValue = true;
             _completed = true;
             CloseIterator();
-            return CompletedResult(value);
+            return IteratorResult<TYield, TReturn>.Completed(value);
         }
         finally
         {
@@ -149,12 +160,12 @@ public sealed class Generator<TYield, TReturn, TNext> : IEnumerable<TYield>, IDi
                     throw new InvalidOperationException(
                         "A generator yielded after completing its return value.");
                 }
-                return YieldedResult(_iterator.Current);
+                return IteratorResult<TYield, TReturn>.Yielded(_iterator.Current);
             }
             _completed = true;
             var returnValue = RequireReturnValue();
             CloseIterator();
-            return CompletedResult(returnValue);
+            return IteratorResult<TYield, TReturn>.Completed(returnValue);
         }
         catch
         {
@@ -184,7 +195,7 @@ public sealed class Generator<TYield, TReturn, TNext> : IEnumerable<TYield>, IDi
                 "The generated iterator ended without publishing its return value.");
 
     private IteratorResult<TYield, TReturn> CompletionResult()
-        => CompletedResult(_hasReturnValue ? _returnValue! : default!);
+        => IteratorResult<TYield, TReturn>.Completed(_hasReturnValue ? _returnValue! : default!);
 
     private void CloseIterator()
     {
@@ -192,12 +203,6 @@ public sealed class Generator<TYield, TReturn, TNext> : IEnumerable<TYield>, IDi
         _iterator = null;
         iterator?.Dispose();
     }
-
-    private static IteratorResult<TYield, TReturn> YieldedResult(TYield value)
-        => new(Union<TYield, TReturn>.From1(value), false);
-
-    private static IteratorResult<TYield, TReturn> CompletedResult(TReturn value)
-        => new(Union<TYield, TReturn>.From2(value), true);
 
     private sealed class EnumerableAdapter : IEnumerator<TYield>
     {
@@ -220,7 +225,7 @@ public sealed class Generator<TYield, TReturn, TNext> : IEnumerable<TYield>, IDi
                 Current = default!;
                 return false;
             }
-            Current = result.Value.As1();
+            Current = result.YieldValue;
             return true;
         }
 
@@ -268,7 +273,7 @@ public sealed class AsyncGenerator<TYield, TReturn, TNext> : IAsyncEnumerable<TY
             _hasReturnValue = true;
             _completed = true;
             await CloseIteratorAsync().ConfigureAwait(false);
-            return CompletedResult(value);
+            return IteratorResult<TYield, TReturn>.Completed(value);
         });
 
     public Task<IteratorResult<TYield, TReturn>> ThrowAsync(Exception error)
@@ -310,7 +315,7 @@ public sealed class AsyncGenerator<TYield, TReturn, TNext> : IAsyncEnumerable<TY
         {
             _completed = true;
             await CloseIteratorAsync().ConfigureAwait(false);
-            return CompletedResult(_hasReturnValue ? _returnValue! : default!);
+            return IteratorResult<TYield, TReturn>.Completed(_hasReturnValue ? _returnValue! : default!);
         }).ConfigureAwait(false);
 
     private Task<IteratorResult<TYield, TReturn>> Enqueue(
@@ -367,12 +372,12 @@ public sealed class AsyncGenerator<TYield, TReturn, TNext> : IAsyncEnumerable<TY
                     throw new InvalidOperationException(
                         "An async generator yielded after completing its return value.");
                 }
-                return YieldedResult(_iterator.Current);
+                return IteratorResult<TYield, TReturn>.Yielded(_iterator.Current);
             }
             _completed = true;
             var returnValue = RequireReturnValue();
             await CloseIteratorAsync().ConfigureAwait(false);
-            return CompletedResult(returnValue);
+            return IteratorResult<TYield, TReturn>.Completed(returnValue);
         }
         catch
         {
@@ -389,7 +394,7 @@ public sealed class AsyncGenerator<TYield, TReturn, TNext> : IAsyncEnumerable<TY
                 "The generated async iterator ended without publishing its return value.");
 
     private IteratorResult<TYield, TReturn> CompletionResult()
-        => CompletedResult(_hasReturnValue ? _returnValue! : default!);
+        => IteratorResult<TYield, TReturn>.Completed(_hasReturnValue ? _returnValue! : default!);
 
     private async ValueTask CloseIteratorAsync()
     {
@@ -400,12 +405,6 @@ public sealed class AsyncGenerator<TYield, TReturn, TNext> : IAsyncEnumerable<TY
             await iterator.DisposeAsync().ConfigureAwait(false);
         }
     }
-
-    private static IteratorResult<TYield, TReturn> YieldedResult(TYield value)
-        => new(Union<TYield, TReturn>.From1(value), false);
-
-    private static IteratorResult<TYield, TReturn> CompletedResult(TReturn value)
-        => new(Union<TYield, TReturn>.From2(value), true);
 
     private sealed class AsyncEnumerableAdapter : IAsyncEnumerator<TYield>
     {
@@ -431,7 +430,7 @@ public sealed class AsyncGenerator<TYield, TReturn, TNext> : IAsyncEnumerable<TY
                 Current = default!;
                 return false;
             }
-            Current = result.Value.As1();
+            Current = result.YieldValue;
             return true;
         }
 
