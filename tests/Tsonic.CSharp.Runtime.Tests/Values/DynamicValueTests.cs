@@ -1,18 +1,143 @@
 using System;
 using System.Collections.Generic;
+using System.Threading.Tasks;
 using Tsonic.CSharp.Runtime;
 using Xunit;
 
 namespace Tsonic.CSharp.Runtime.Tests
 {
+    internal union ArrayOrNumber(TsArray, int);
+    internal union ArrayOrText(ArrayOrNumber, string);
+
     public class DynamicValueTests
     {
+        [Fact]
+        public async Task NativeTasks_RetainIdentityCompletionAndExactOutput()
+        {
+            var source = new TaskCompletionSource<ulong>();
+            var task = source.Task;
+            var value = TsValue.from(task);
+            Assert.Same(task, value.unwrap());
+            Assert.Same(task, TsValue.CastDynamic<Task<ulong>>(value));
+            Assert.False(task.IsCompleted);
+            Assert.Equal("object", TsValue.ApplyDynamicTypeof(value));
+            Assert.True(TsValue.ApplyDynamicBinaryBoolean(value, "===", TsValue.from(task)));
+            Assert.False(TsValue.ApplyDynamicBinaryBoolean(value, "===", TsValue.from(Task.CompletedTask)));
+            Assert.Throws<NotSupportedException>(() => TsValue.from(new OpenObject()));
+            source.SetResult(18_446_744_073_709_551_615UL);
+            Assert.Equal(ulong.MaxValue, await TsValue.CastDynamic<Task<ulong>>(value));
+        }
+
+        [Fact]
+        public async Task NativeTaskAdmission_DoesNotAwaitOrReplaceFailures()
+        {
+            var error = new InvalidOperationException("native completion");
+            var task = Task.FromException<int>(error);
+            var value = TsValue.from(task);
+            Assert.Same(task, value.unwrap());
+            var observed = await Assert.ThrowsAsync<InvalidOperationException>(() => TsValue.CastDynamic<Task<int>>(value));
+            Assert.Same(error, observed);
+            var canceled = Task.FromCanceled<int>(new System.Threading.CancellationToken(true));
+            Assert.Same(canceled, TsValue.from(canceled).unwrap());
+            Assert.True(canceled.IsCanceled);
+        }
+
+        [Fact]
+        public void NativeTaskAdmission_HasNoWrapperOrPerReadAllocation()
+        {
+            var task = Task.CompletedTask;
+            for (var index = 0; index < 1000; index++) TsValue.from(task);
+            var before = GC.GetAllocatedBytesForCurrentThread();
+            var matches = 0;
+            for (var index = 0; index < 1000; index++)
+            {
+                var left = TsValue.from(task);
+                var right = TsValue.from(task);
+                if (TsValue.ApplyDynamicBinaryBoolean(left, "===", right)) matches++;
+            }
+            var allocated = GC.GetAllocatedBytesForCurrentThread() - before;
+            Assert.Equal(1000, matches);
+            Assert.Equal(0, allocated);
+        }
+
+        [Fact]
+        public void ArrayPredicate_InspectsClosedPayloadWithoutAllocationOrCopy()
+        {
+            var array = new TsArray();
+            var direct = TsValue.from(array);
+            ArrayOrNumber inner = array;
+            ArrayOrText outer = inner;
+            var nested = TsValue.from(outer.Value);
+            var dynamic = TsValue.from(new TestDynamicArray());
+            var absent = TsValue.undefined();
+            var text = TsValue.from("text");
+            var record = TsValue.CreateDynamicObject("length", 3);
+            for (var index = 0; index < 1000; index++)
+            {
+                Assert.True(direct.IsArray());
+                Assert.True(nested.IsArray());
+                Assert.True(dynamic.IsArray());
+            }
+            var before = GC.GetAllocatedBytesForCurrentThread();
+            var matches = 0;
+            for (var index = 0; index < 1000; index++)
+            {
+                if (direct.IsArray()) matches++;
+                if (nested.IsArray()) matches++;
+                if (dynamic.IsArray()) matches++;
+                if (absent.IsArray() || text.IsArray() || record.IsArray()) matches++;
+            }
+            var allocated = GC.GetAllocatedBytesForCurrentThread() - before;
+            Assert.Equal(3000, matches);
+            Assert.Equal(0, allocated);
+            Assert.Same(array, direct.unwrap());
+            Assert.Throws<NotSupportedException>(() => TsValue.from(new int[] { 1, 2 }));
+        }
+
         [Fact]
         public void CoreRuntime_HasNoJsSurfaceAssemblyDependency()
         {
             Assert.DoesNotContain(
                 typeof(TsValue).Assembly.GetReferencedAssemblies(),
                 assembly => assembly.Name == "Tsonic.CSharp.Js");
+        }
+
+        [Fact]
+        public void ArrayLength_UsesTheOriginalNativeBackingWithoutBoxingElementsOrTheResult()
+        {
+            var array = new TsArray();
+            array.WriteDynamicSlot("0", "first");
+            var direct = TsValue.from(array);
+            ArrayOrNumber choice = array;
+            var nested = TsValue.from(choice.Value);
+            var dynamicArray = new TestDynamicArray();
+            dynamicArray.TrySetAt(0, "first");
+            var dynamicValue = TsValue.from(dynamicArray);
+            for (var index = 0; index < 1000; index++)
+            {
+                Assert.Equal(1, direct.ArrayLength);
+                Assert.Equal(1, nested.ArrayLength);
+                Assert.Equal(1, dynamicValue.ArrayLength);
+            }
+            var before = GC.GetAllocatedBytesForCurrentThread();
+            var total = 0;
+            for (var index = 0; index < 1000; index++)
+            {
+                total += direct.ArrayLength + nested.ArrayLength + dynamicValue.ArrayLength;
+            }
+            var allocated = GC.GetAllocatedBytesForCurrentThread() - before;
+            Assert.Equal(3000, total);
+            Assert.Equal(0, allocated);
+            array.WriteDynamicSlot("1", "second");
+            dynamicArray.TrySetAt(1, "second");
+            Assert.Equal(2, direct.ArrayLength);
+            Assert.Equal(2, nested.ArrayLength);
+            Assert.Equal(2, dynamicValue.ArrayLength);
+            foreach (var value in new[] { TsValue.undefined(), TsValue.from("text"),
+                TsValue.CreateDynamicObject("length", 3), TsValue.from(Task.CompletedTask) })
+            {
+                Assert.Throws<TypeError>(() => value.ArrayLength);
+            }
         }
 
         [Fact]
@@ -63,22 +188,35 @@ namespace Tsonic.CSharp.Runtime.Tests
         }
 
         [Fact]
-        public void UnionCarrier_PreservesExactActiveArm()
-        {
-            var value = TsValue.from(Union<int, string>.From2("ready"));
-
-            var union = Assert.IsType<TsUnion>(value.unwrap());
-            Assert.Equal(2, union.ArmIndex);
-            Assert.Equal(2, union.ArmCount);
-            Assert.Equal("ready", union.asArm(2).unwrap());
-            Assert.Equal("string", TsValue.ApplyDynamicTypeof(value));
-        }
-
-        [Fact]
         public void UnsupportedOpenObject_FailsBeforeDynamicUse()
         {
             Assert.Throws<NotSupportedException>(() => TsValue.from(new OpenObject()));
             Assert.Throws<NotSupportedException>(() => TsValue.ApplyDynamicTypeof(new OpenObject()));
+        }
+
+        [Fact]
+        public void NativePrimitiveCategories_PreserveTheBoxedCarrier()
+        {
+            object[] numbers = {
+                sbyte.MinValue, byte.MaxValue, short.MinValue, ushort.MaxValue,
+                int.MinValue, uint.MaxValue, nint.MinValue, nuint.MaxValue, 0.1f, 0.1d
+            };
+            object[] bigints = { long.MinValue, ulong.MaxValue, Int128.MinValue, UInt128.MaxValue };
+            foreach (var original in numbers)
+            {
+                var value = TsValue.from(original);
+                Assert.Same(original, value.unwrap());
+                Assert.Equal("number", TsValue.ApplyDynamicTypeof(value));
+            }
+            foreach (var original in bigints)
+            {
+                var value = TsValue.from(original);
+                Assert.Same(original, value.unwrap());
+                Assert.Equal("bigint", TsValue.ApplyDynamicTypeof(value));
+            }
+            Assert.Equal("boolean", TsValue.ApplyDynamicTypeof(TsValue.from(true)));
+            Assert.Equal("string", TsValue.ApplyDynamicTypeof(TsValue.from("native")));
+            Assert.Equal("object", TsValue.ApplyDynamicTypeof(TsValue.from(null)));
         }
 
         [Fact]

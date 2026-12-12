@@ -32,11 +32,11 @@ public sealed class AsyncGeneratorTests
         var third = await thirdTask;
         var completed = await generator.NextAsync();
 
-        Assert.Equal(1, first.Value.As1());
-        Assert.Equal(7, second.Value.As1());
-        Assert.Equal(9, third.Value.As1());
+        Assert.Equal(1, first.YieldValue);
+        Assert.Equal(7, second.YieldValue);
+        Assert.Equal(9, third.YieldValue);
         Assert.True(completed.Done);
-        Assert.Equal("done", completed.Value.As2());
+        Assert.Equal("done", completed.ReturnValue);
     }
 
     [Fact]
@@ -69,7 +69,7 @@ public sealed class AsyncGeneratorTests
         var returned = await generator.ReturnAsync("stopped");
 
         Assert.True(returned.Done);
-        Assert.Equal("stopped", returned.Value.As2());
+        Assert.Equal("stopped", returned.ReturnValue);
         Assert.Equal(1, closes);
     }
 

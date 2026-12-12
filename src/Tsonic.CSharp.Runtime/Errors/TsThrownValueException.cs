@@ -14,9 +14,8 @@ namespace Tsonic.CSharp.Runtime
 
         public static Exception from(object? value)
         {
-            return TsValue.UnwrapDynamicCarrier(value) is Exception exception
-                ? exception
-                : new TsThrownValueException(TsValue.from(value));
+            var thrown = TsValue.from(value);
+            return thrown.unwrap() is Exception exception ? exception : new TsThrownValueException(thrown);
         }
 
         public static TsValue toValue(Exception exception)

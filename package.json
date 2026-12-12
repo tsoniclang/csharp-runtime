@@ -9,7 +9,7 @@
   },
   "type": "module",
   "scripts": {
-    "test": "bash \"${TSONIC_ROOT:-../tsonic}/test/scripts/run-all.sh\" --scope csharp-runtime"
+    "test": "TSONIC_TEST_WORKERS=1 bash \"${TSONIC_ROOT:-../tsonic}/test/scripts/bounded-run.sh\" host dotnet test Tsonic.CSharp.Runtime.sln -c Release --disable-build-servers --nologo -m:1"
   },
   "files": [
     "Directory.Build.props",

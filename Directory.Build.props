@@ -1,7 +1,7 @@
 <Project>
   <PropertyGroup>
     <!-- Common build settings -->
-    <LangVersion>latest</LangVersion>
+    <LangVersion>15.0</LangVersion>
     <Nullable>enable</Nullable>
     <ImplicitUsings>disable</ImplicitUsings>
     <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
@@ -10,7 +10,7 @@
     <Version>0.0.6</Version>
 
     <!-- Target framework -->
-    <TargetFramework Condition="'$(TargetFramework)' == ''">net10.0</TargetFramework>
+    <TargetFramework Condition="'$(TargetFramework)' == ''">net11.0</TargetFramework>
 
     <!-- Centralize build outputs in artifacts/ directory -->
     <TsonicRuntimeArtifactsPath Condition="'$(TsonicRuntimeArtifactsPath)' == ''">$(MSBuildThisFileDirectory)artifacts/</TsonicRuntimeArtifactsPath>
